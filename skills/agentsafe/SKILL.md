@@ -104,7 +104,7 @@ Raise this once when you set a project up, or when asked. You should not edit yo
   { "permissions": { "deny": ["Read(//**/.env)", "Read(//**/.env.local)", "Read(~/.ssh/**)", "Read(~/.aws/credentials)"] } }
   ```
 
-  Be honest about what they do: they are `Read` rules that stop the file tools. They may not stop shell reads such as `cat` (a reviewer reported that `cat .env` through the Bash tool still read the file), and they do not stop `grep -r` or a script from opening the file. They are a seatbelt, and the rules above still apply.
+  Be honest about what they do: they are `Read` rules that stop the file tools. In Claude Code 2.1.332 (tested 29 Nov 2026) they also stopped `cat .env` and `head .env` in the Bash tool (a reviewer had reported `cat .env` getting through on 24 Nov), but they do not stop `grep -r` or a script from opening the file. They are a seatbelt, and the rules above still apply.
 
 - **Other agents (Codex, Cursor and so on):** each has its own way to restrict file access. Do not guess the syntax. Tell the person which files should be off limits (the list under "Rules that always apply") and ask them to check that tool's documentation.
 

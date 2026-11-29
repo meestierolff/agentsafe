@@ -32,7 +32,7 @@ const limits: [string, string][] = [
   ["A key on screen can be captured.", "An agent that takes screenshots can see it. Copy is safer than Show."],
   ["Full access is slowed, not stopped.", "An agent with full access to your Mac cannot pass Touch ID, but it can read anything you leave in plain files."],
   ["agentsafe run trusts the command you start.", "That command can read the key. Any program running as you can ask for keys, and the command line in the prompt is whatever the requester claims. That is why each key must be switched on first, and why the prompt lists every key."],
-  ["The Claude Code deny rules are Read rules only.", "AgentSafe adds Read rules for secret files and no Bash rules. Claude Code's documentation says Read rules also cover cat, head, tail and sed in its Bash tool, but a reviewer reported that cat .env through the Bash tool still read the file. Treat them as a seatbelt with that gap. They also do not stop grep -r run from the folder, or a script that opens the file itself. Claude Code's sandbox is the stronger wall."],
+  ["The Claude Code deny rules are Read rules only.", "AgentSafe adds Read rules for secret files and no Bash rules. Claude Code's documentation says Read rules also cover cat, head, tail and sed in its Bash tool. A reviewer reported cat .env getting through; in our test with Claude Code 2.1.332 (29 Nov 2026), cat .env and head .env were blocked. They do not stop grep -r run from the folder, or a script that opens the file itself: both read the file in the same test. Treat them as a seatbelt. Claude Code's sandbox is the stronger wall."],
   ["Detection is by pattern.", "It knows key formats and .env variable names, not your passwords."],
   ["Not every agent's store is read.", "It reads Claude Code and Codex session files and Cursor's editor chat history. It does not read the Cursor command-line agent's store (~/.cursor/chats), Codex's thread database, or other agents' session stores."],
   ["Git history means key files, not code.", "It reads .env files, agent configs, chat logs and shell history in every commit, not source code. Pushed means a remote branch has the commit as of your last fetch; without network access it cannot tell whether that repository is public."],
@@ -351,7 +351,7 @@ export default async function Home() {
 `}<span className="comment">{"    …and 8 more"}</span>{`
   ]
 }`}</div>
-              <div className="feature-note">Added to <span className="mono" style={{ fontSize: 12 }}>~/.claude/settings.json</span>, so they apply in every project. A seatbelt, not a lock: these are Read rules for Claude Code&apos;s file tools. They do not stop a script that opens the file or grep -r from the folder, and a reviewer reported that cat .env in Claude Code&apos;s Bash tool still got through. See the limits below.</div>
+              <div className="feature-note">Added to <span className="mono" style={{ fontSize: 12 }}>~/.claude/settings.json</span>, so they apply in every project. A seatbelt, not a lock: these are Read rules. In our test they also stopped cat and head in Claude Code&apos;s Bash tool, but not a script that opens the file or grep -r from the folder. See the limits below.</div>
             </div>
             <div className="card feature-card">
               <div className="feature-eyebrow">For AI agents</div>
