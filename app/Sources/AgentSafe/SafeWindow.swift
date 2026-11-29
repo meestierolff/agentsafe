@@ -628,6 +628,14 @@ struct LeaksView: View {
                     }
                 }
                 Spacer()
+                if model.isTeamLicensed, model.settings.lastScan != nil, !model.isScanning {
+                    Menu("Export report") {
+                        Button("Markdown…") { exportReport(.markdown) }
+                        Button("PDF…") { exportReport(.pdf) }
+                    }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .help("A report of this Mac for your team: counts and where each copy is, never a key.")
+                }
                 if section == .exposed {
                     Toggle("Show rotated and ignored", isOn: $showResolved).font(Aqua.font(11.5)).foregroundStyle(Aqua.ink)
                 }
@@ -643,7 +651,8 @@ struct LeaksView: View {
                 if section == .leaked, model.openLeakCount > 0 { removeAllControl }
             }
 
-            if model.licencePrompt, !model.isLicensed { LicencePrompt(model: model) }
+            if let offer = model.upgradeOffer, !model.isLicensed { UpgradeOfferBox(model: model, offer: offer) }
+            else if model.licencePrompt, !model.isLicensed { LicencePrompt(model: model) }
             if let report = model.lastRemoval { RemovalSummary(report: report) { model.lastRemoval = nil } }
 
             if section == .leaked {
@@ -722,6 +731,11 @@ struct LeaksView: View {
         }
     }
 
+    private func exportReport(_ format: ReportExporter.Format) {
+        guard let markdown = model.teamReportMarkdown() else { return }
+        if let message = ReportExporter.save(markdown, as: format) { model.toast = message }
+    }
+
     private func toggle(_ id: String) {
         guard model.requireLicence() else { return }
         if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) }
@@ -771,7 +785,8 @@ struct BreakdownBox: View {
                 Text(breakdown.total == 1 ? "Where this key is" : "Where these \(breakdown.total) keys are")
                     .font(Aqua.font(12.5, bold: true)).foregroundStyle(Aqua.ink)
                 Spacer()
-                Button("Copy summary") { model.copyBreakdownSummary() }.buttonStyle(.gelSmall)
+                Button("Copy scan summary") { model.copyScanSummary() }.buttonStyle(.gelSmall)
+                    .help("Copies the counts as text and as an image, for a post. No keys, paths or names.")
             }
             row(breakdown.inEnvFile, "also in a .env file today")
             row(breakdown.inGitHistory, "in git history (\(breakdown.pushed) pushed)")
@@ -792,16 +807,41 @@ struct BreakdownBox: View {
     }
 }
 
+/// The one upgrade line, right after a scan the user started, built from that scan.
+struct UpgradeOfferBox: View {
+    @ObservedObject var model: AppModel
+    var offer: UpgradeOffer
+
+    var body: some View {
+        AquaBox(title: nil) {
+            Text("\(offer.headline) \(UpgradeOffer.pitch)").font(Aqua.font(13, bold: true)).foregroundStyle(Aqua.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("A licence shows the file and line of each copy and removes them from your transcripts and shell history. Rotating the keys is still the fix, and the rotation links stay free.")
+                .aquaBody().fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Get a licence") { NSWorkspace.shared.open(AppLinks.pricing) }.buttonStyle(.gelPrimary)
+                Button("I have a licence key") { model.dismissUpgradeOffer(); model.selectedTab = .settings }.buttonStyle(.gel)
+                Button("Not now") { model.dismissUpgradeOffer() }.buttonStyle(.gel)
+            }
+        }
+    }
+}
+
+/// Where the app's buy buttons go. Tagged, so the website can count sales that came from the app.
+enum AppLinks {
+    static let pricing = URL(string: "https://safeagent.live/?utm_source=app#pricing")!
+}
+
 /// Explains what a licence adds, at the moment someone reaches for it.
 struct LicencePrompt: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        AquaBox(title: "Pay once, keep your Mac safe forever") {
-            Text("The scan and the rotation links are free, and rotating is the fix that matters. A licence adds the clean-up: the exact file and line of every copy, and one click to remove them all from your transcripts and shell history. It also unlocks unlimited keys in the safe and the always-on watch.")
+        AquaBox(title: "This needs a licence") {
+            Text("The scan and the rotation links are free, and rotating is the fix that matters. A licence adds the clean-up: the exact file and line of every copy, and one click to remove them all from your transcripts and shell history. It also unlocks unlimited keys in the safe and the always-on watch. Paid once, with a 14-day refund.")
                 .aquaBody().fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Buy a licence") { NSWorkspace.shared.open(URL(string: "https://safeagent.live/#price")!) }.buttonStyle(.gelPrimary)
+                Button("Buy a licence") { NSWorkspace.shared.open(AppLinks.pricing) }.buttonStyle(.gelPrimary)
                 Button("I have a licence key") { model.licencePrompt = false; model.selectedTab = .settings }.buttonStyle(.gel)
                 Button("Not now") { model.licencePrompt = false }.buttonStyle(.gel)
             }
@@ -1143,7 +1183,7 @@ struct HardenView: View {
                     }
                 }
                 AquaBox(title: "What this does and does not do") {
-                    Text("These rules block Claude Code's own file tools, and shell commands it recognises as reading a file, such as cat, head, tail and sed. Example files like .env.example stay readable.")
+                    Text("These are Read rules: they stop Claude Code's own file tools reading these files. Claude Code's documentation says they also cover cat, head, tail and sed in its shell, but a reviewer reported that cat .env still went through, and they never cover grep -r from the folder or a script that opens the file. Treat them as a seatbelt. Example files like .env.example stay readable.")
                         .aquaBody().fixedSize(horizontal: false, vertical: true)
                     Text("They do not stop a script the agent writes from opening the file, or a recursive grep run from the same folder. Treat them as a seatbelt, not a lock: the stronger fix is to keep the key out of files altogether, in the safe.")
                         .aquaBody().fixedSize(horizontal: false, vertical: true)
@@ -1330,15 +1370,19 @@ struct SettingsView: View {
                     if let license = model.license {
                         HStack(spacing: 8) {
                             StatusLamp(color: Aqua.ok, size: 11)
-                            Text("Licensed\(license.email.map { " to \($0)" } ?? ""). Thank you.").font(Aqua.font(12.5, bold: true)).foregroundStyle(Aqua.ink)
+                            Text("\(license.isTeam ? "Team licence\(license.seats.map { ", up to \($0) people" } ?? "")" : "Licensed")\(license.email.map { " to \($0)" } ?? ""). Thank you.").font(Aqua.font(12.5, bold: true)).foregroundStyle(Aqua.ink)
+                        }
+                        if license.isTeam {
+                            Text("Export a scan report of this Mac from the Leaks tab, as Markdown or PDF. It lists counts and where each copy is, never a key.")
+                                .aquaBody().fixedSize(horizontal: false, vertical: true)
                         }
                     } else {
-                        Text("Free: the scan, what leaked and how serious it is, links to rotate each key, backups, and \(AppModel.freeKeyLimit) keys in the safe. A licence adds the exact location of every copy, one-click removal, unlimited keys, the always-on watch and rotation reminders. Pay once, keep your Mac safe forever.")
+                        Text("Free: the scan, what leaked and how serious it is, links to rotate each key, backups, and \(AppModel.freeKeyLimit) keys in the safe. A licence adds the exact location of every copy, one-click removal, unlimited keys, the always-on watch and rotation reminders. Personal is for you, on every Mac you own. Team covers up to five people and adds a scan report per Mac. Both are paid once, with a 14-day refund.")
                             .aquaBody().fixedSize(horizontal: false, vertical: true)
                         HStack {
                             TextField("Paste your licence key", text: $licenseText).textFieldStyle(AquaFieldStyle())
                             Button("Activate") { activate() }.buttonStyle(.gelPrimary).disabled(licenseText.isEmpty)
-                            Button("Buy a licence") { NSWorkspace.shared.open(URL(string: "https://safeagent.live/#price")!) }.buttonStyle(.gel)
+                            Button("Buy a licence") { NSWorkspace.shared.open(AppLinks.pricing) }.buttonStyle(.gel)
                         }
                         if let licenseMessage { Text(licenseMessage).font(Aqua.font(11.5)).foregroundStyle(Aqua.danger) }
                     }

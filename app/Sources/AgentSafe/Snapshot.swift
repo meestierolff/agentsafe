@@ -116,6 +116,29 @@ enum Snapshot {
         model.loadDemo(findings: model.findings, license: nil)
         model.licencePrompt = true
         render(SafeRootView(model: model), size: CGSize(width: 940, height: 680), to: outputDirectory.appendingPathComponent("safe-leaks-free.png"))
+        model.licencePrompt = false
+
+        // The one upgrade line, right after a scan the free user started.
+        model.showDemoUpgradeOffer()
+        render(SafeRootView(model: model), size: CGSize(width: 940, height: 680), to: outputDirectory.appendingPathComponent("safe-leaks-upgrade.png"))
+        model.dismissUpgradeOffer()
+
+        // What "Copy scan summary" puts on the clipboard, and the Team view with its export menu.
+        render(ScanSummaryCard(counts: model.scanSummary), size: CGSize(width: 600, height: 210), to: outputDirectory.appendingPathComponent("scan-summary.png"))
+        model.loadDemo(findings: model.findings, license: License(id: "demo", email: nil, iat: 0, sku: License.teamSKU, seats: 5))
+        render(SafeRootView(model: model), size: CGSize(width: 940, height: 680), to: outputDirectory.appendingPathComponent("safe-leaks-team.png"))
+        if let report = model.teamReportMarkdown() {
+            try? Data(report.utf8).write(to: outputDirectory.appendingPathComponent("team-report.md"))
+            // The same writer "Export report > PDF…" uses, without the save dialog.
+            let pdf = outputDirectory.appendingPathComponent("team-report.pdf")
+            do {
+                try ReportExporter.writePDF(report, to: pdf)
+                let bytes = (try? FileManager.default.attributesOfItem(atPath: pdf.path)[.size] as? Int) ?? 0
+                print("team report PDF: \(bytes) bytes")
+            } catch {
+                print("team report PDF failed: \(error)")
+            }
+        }
 
         render(SafeGlyph().padding(96).background(Color.clear), size: CGSize(width: 1024, height: 1024),
                to: outputDirectory.appendingPathComponent("icon-1024.png"), scale: 1)

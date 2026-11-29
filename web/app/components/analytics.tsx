@@ -1,6 +1,7 @@
 "use client";
 
 import { Analytics, type BeforeSendEvent } from "@vercel/analytics/next";
+import { PageViewEvent } from "./tracking";
 
 /**
  * Vercel Web Analytics: page views without cookies.
@@ -20,5 +21,10 @@ export function keepOnlyCampaignTags(event: BeforeSendEvent): BeforeSendEvent {
 }
 
 export function SiteAnalytics() {
-  return <Analytics beforeSend={keepOnlyCampaignTags} />;
+  return (
+    <>
+      <Analytics beforeSend={keepOnlyCampaignTags} />
+      <PageViewEvent />
+    </>
+  );
 }

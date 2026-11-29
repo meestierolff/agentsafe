@@ -2,6 +2,7 @@
 // All of it is drawn in CSS or simple SVG; no Apple artwork is used.
 
 import type { CSSProperties, ReactNode } from "react";
+import { DownloadLink } from "./tracking";
 
 export function TrafficLights({ inactive = false }: { inactive?: boolean }) {
   return (
@@ -88,8 +89,11 @@ export function SectionHead({ eyebrow, title, sub, pills }: { eyebrow?: string; 
   );
 }
 
-/** A download button that becomes a disabled one when there is nothing to download yet. */
-export function DownloadButton({ url, size = "lg", label = "Download for Mac" }: { url?: string; size?: "lg" | "md"; label?: string }) {
+/**
+ * A download button that becomes a disabled one when there is nothing to download yet.
+ * `place` says which button it was in the `download_clicked` event.
+ */
+export function DownloadButton({ url, place, size = "lg", label = "Download for Mac" }: { url?: string; place: string; size?: "lg" | "md"; label?: string }) {
   if (!url) return <span className={`btn btn-${size} btn-aqua`} aria-disabled="true">Download opens soon</span>;
-  return <a className={`btn btn-${size} btn-aqua`} href={url}>{label}</a>;
+  return <DownloadLink className={`btn btn-${size} btn-aqua`} href={url} place={place}>{label}</DownloadLink>;
 }

@@ -41,6 +41,15 @@ final class LicenseTests: XCTestCase {
         XCTAssertEqual(l.sku, "agentsafe-mac")
     }
 
+    /// A reviewer's licence from a free licence-code checkout. The website signs it from the
+    /// completed checkout exactly like a paid one (web/lib/promo.test.mjs makes the same
+    /// licence), so the app accepts it with no change and no network.
+    func testAcceptsALicenceFromAFreeLicenceCode() throws {
+        let free = "AS1.eyJpZCI6ImxpY19iM2EwODU4ZDA1OWQ3OThiIiwiZW1haWwiOiJyZXZpZXdlckBleGFtcGxlLmNvbSIsImlhdCI6MTgwMDAwMDAwMCwic2t1IjoiYWdlbnRzYWZlLW1hYyJ9.SnNyluMYb7MJJTxKG_GZBh9FdVsDAHwSnVW9pprAUwa3ODe0k-Q7ggMqk_RZm4WNvAwjDSI6eZCBizu-EFgqCQ"
+        let l = try LicenseVerifier.verify(free, publicKey: publicKey)
+        XCTAssertEqual(l, License(id: "lic_b3a0858d059d798b", email: "reviewer@example.com", iat: 1_800_000_000, sku: "agentsafe-mac"))
+    }
+
     func testAcceptsLicencePastedWithWhitespaceAndLineBreaks() throws {
         let messy = "  " + license.prefix(40) + "\n" + license.dropFirst(40) + "  \n"
         XCTAssertNoThrow(try LicenseVerifier.verify(messy, publicKey: publicKey))

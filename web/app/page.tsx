@@ -2,8 +2,9 @@ import { AppIcon, Caution, DownloadButton, SectionHead, SeverityPill, TitleBar }
 import { Faq, InfoWindow, SafeDemo, WatchDemo } from "./components/demos";
 import { Dock, MacBook } from "./components/hero-scene";
 import { SiteMenuBar } from "./components/site-menu-bar";
-import { LADDER, formatUSD, ladderState } from "../lib/pricing.mjs";
-import { countPaidSales, salesAreOpen } from "../lib/stripe.mjs";
+import { CheckoutForm } from "./components/tracking";
+import { LADDER, REFUND_CONTACT, REFUND_DAYS, TEAM, formatUSD, ladderState, ladderSteps } from "../lib/pricing.mjs";
+import { countPaidSales, salesAreOpen, teamSalesOpen } from "../lib/stripe.mjs";
 
 // Re-check the sale count at most once a minute, so the price on the page stays current.
 export const revalidate = 60;
@@ -11,10 +12,11 @@ export const revalidate = 60;
 const REPO = "https://github.com/meestierolff/agentsafe";
 const SKILL = `${REPO}/blob/main/skills/agentsafe/SKILL.md`;
 
-const tiers = Array.from(
-  { length: (LADDER.capCents - LADDER.startCents) / LADDER.stepCents + 1 },
-  (_, i) => LADDER.startCents + i * LADDER.stepCents,
-);
+const tiers = ladderSteps();
+
+// Read in full on 28 Nov 2026. The numbers below are theirs, with their own caveats.
+const APIIRO = "https://apiiro.com/blog/coding-agents-leaking-secrets-github-dont-ask-again";
+const BACKSLASH = "https://www.backslash.security/blog/secrets-in-ai-agent-session-history";
 
 // Key formats the app's detector recognises (AgentSafeCore/SecretDetector.swift).
 const formats: [string, string][] = [
@@ -30,27 +32,33 @@ const limits: [string, string][] = [
   ["A key on screen can be captured.", "An agent that takes screenshots can see it. Copy is safer than Show."],
   ["Full access is slowed, not stopped.", "An agent with full access to your Mac cannot pass Touch ID, but it can read anything you leave in plain files."],
   ["agentsafe run trusts the command you start.", "That command can read the key. Any program running as you can ask for keys, and the command line in the prompt is whatever the requester claims. That is why each key must be switched on first, and why the prompt lists every key."],
-  ["Deny rules are a seatbelt.", "They block Claude Code's file tools and plain shell reads such as cat. They do not stop a script from opening the file."],
+  ["The Claude Code deny rules are Read rules only.", "AgentSafe adds Read rules for secret files and no Bash rules. Claude Code's documentation says Read rules also cover cat, head, tail and sed in its Bash tool, but a reviewer reported that cat .env through the Bash tool still read the file. Treat them as a seatbelt with that gap. They also do not stop grep -r run from the folder, or a script that opens the file itself. Claude Code's sandbox is the stronger wall."],
   ["Detection is by pattern.", "It knows key formats and .env variable names, not your passwords."],
+  ["Not every agent's store is read.", "It reads Claude Code and Codex session files and Cursor's editor chat history. It does not read the Cursor command-line agent's store (~/.cursor/chats), Codex's thread database, or other agents' session stores."],
   ["Git history means key files, not code.", "It reads .env files, agent configs, chat logs and shell history in every commit, not source code. Pushed means a remote branch has the commit as of your last fetch; without network access it cannot tell whether that repository is public."],
+  ["An agent can remove the rules.", "Claude Code asks a person before the model edits its own settings, except in bypass mode (--dangerously-skip-permissions). Apiiro found public commits in which agents deleted Claude Code's own Read(.env) rules, and in its tests across nine agents, a model that was blocked went for the same secret another way 56 times out of 115."],
+  ["Some repositories are not searched.", "It looks for repositories up to six folders deep in your home folder. Hidden folders, Library and dependency folders are skipped, except common dotfiles repositories."],
 ];
 
 const faqs = [
   { q: "Can AgentSafe send my keys anywhere?", a: "No. The app runs in the macOS sandbox without the network client entitlement, so macOS blocks every connection it attempts. Check any build with codesign, or run the app binary with --selftest." },
   { q: "Does it keep a copy of the keys it finds?", a: "No. Findings are stored without the key: only the first and last few characters, enough for you to recognise it." },
   { q: "I found a leaked key. Is deleting the transcript enough?", a: "No. A key that reached a transcript was already sent to the model provider. Removing the local copy helps; only rotating the key fixes it. AgentSafe takes you to the page where that key is managed." },
-  { q: "Does it check git history?", a: "Yes, for key files: every past version of .env files, agent configs, chat logs, shell history and credential files, in every repository in your home folder. It says whether each commit was pushed and to which remote, and lists pushed keys higher. Keys that only other people committed, such as sample keys in projects you cloned, are counted but not listed. Rotating is the fix; rewriting history is optional clean-up, and AgentSafe never does it for you." },
+  { q: "Does it check git history?", a: "Yes, for key files: every past version of .env files, agent configs, chat logs, shell history and credential files, in the repositories it finds in your home folder (up to six folders deep; hidden folders other than common dotfiles repositories are skipped). It says whether each commit was pushed and to which remote, and lists pushed keys higher. Keys that only other people committed, such as sample keys in projects you cloned, are counted but not listed. Rotating is the fix; rewriting history is optional clean-up, and AgentSafe never does it for you." },
   { q: "Will removing leaked copies break my apps?", a: "No. Removal only rewrites records nothing reads a key back from: agent transcripts and shell history. .env files, agent configs and credential files are left alone and listed as in use. To get a key out of a .env file, move the project onto agentsafe run, then rotate the key." },
   { q: "Can an agent open the safe?", a: "It cannot pass Touch ID, and every read asks again. It can still read anything you leave in plain files, and a command you start with agentsafe run can read the keys it is given." },
   { q: "Will an alert interrupt me?", a: "The shield in the menu bar changes colour and a notification appears. An alert never opens the app by itself." },
   { q: "Why does the command-line helper run outside the sandbox?", a: "Any command-line tool must, to start your commands. The helper has no network code and never stores a key." },
   { q: "What if I forget my master password?", a: "While Touch ID works you can still use your keys. Without both, nobody can open the safe, including us. Keep an encrypted backup, and write the password down somewhere offline." },
   { q: "How do I get updates?", a: "The app has no network access, so it cannot check for them. Download the new version here and drag it over the old one. Your safe stays where it is." },
+  { q: "Personal or Team?", a: `Personal is for one person, on every Mac they own. Team covers up to ${TEAM.seats} people, includes commercial use, and adds a scan report for each Mac in Markdown and PDF: counts and where each copy is, never a key. The app checks licences offline, so nothing counts seats; the limit is on trust.` },
+  { q: "Can I get a refund?", a: `Yes. Ask within ${REFUND_DAYS} days of buying, by message to ${REFUND_CONTACT.label}, and you get the full amount back. A licence key is checked offline and cannot be switched off, so a refund is on trust too.` },
   { q: "What do I need?", a: "macOS 14 Sonoma or later. Building from source also needs Xcode." },
 ];
 
 export default async function Home() {
   const open = salesAreOpen();
+  const teamOpen = open && teamSalesOpen();
   const sold = open ? await countPaidSales({ revalidate: 60 }).catch(() => 0) : 0;
   const ladder = ladderState(sold);
   const price = formatUSD(ladder.priceCents);
@@ -79,7 +87,7 @@ export default async function Home() {
               finds those keys, ranks them by how dangerous each one is, and gives you a safe to keep them in instead.
             </p>
             <div className="hero-ctas">
-              <DownloadButton url={downloadUrl} />
+              <DownloadButton url={downloadUrl} place="hero" />
               <a className="btn btn-lg btn-grey" href="#how">How the safe works</a>
             </div>
             <div className="hero-note">macOS 14 Sonoma or later · Universal · Sandboxed and notarized</div>
@@ -94,6 +102,45 @@ export default async function Home() {
           <span><span className="blue-dot" />Findings stored masked, never whole</span>
           <span><span className="blue-dot" />Sandboxed and notarized</span>
         </div>
+
+        {/* ── Proof ── */}
+        <section id="proof" className="section">
+          <SectionHead
+            eyebrow="Why this matters"
+            title="Agents write your keys down. Researchers counted."
+            sub="Two studies from this autumn, in their own numbers. Both say they did not test whether the keys they found still work."
+          />
+          <div className="proof-grid">
+            <a className="card proof" href={APIIRO}>
+              <div className="proof-number">1,122 <span>of 104,185</span></div>
+              <p>
+                public copies of <code>.claude/settings.local.json</code> on GitHub held a real secret. Claude Code saves an
+                approved command there, secret included, when you pick &ldquo;Yes, and don&rsquo;t ask again&rdquo;. Counting
+                that file&rsquo;s history, shared settings and agent transcripts: 2,539 secrets in 1,994 repositories.
+              </p>
+              <div className="proof-source">Apiiro, 5 November 2026 ↗</div>
+            </a>
+            <a className="card proof" href={BACKSLASH}>
+              <div className="proof-number">3 in 4</div>
+              <p>
+                secrets in AI agent session history got there through the agent&rsquo;s own work, mostly the output of a file
+                read or a command it ran. About 1 in 10 was typed or pasted by the user. The study looked at thousands of
+                sessions on developer machines.
+              </p>
+              <div className="proof-source">Backslash Security, 28 October 2026 ↗</div>
+            </a>
+            <div className="card proof proof-ours">
+              <div className="proof-number small">Where AgentSafe looks</div>
+              <p>
+                Claude Code and Codex session files, Cursor&rsquo;s editor chat history, and{" "}
+                <code>.claude/settings.local.json</code> in your projects, along with shell history, .env files and the key
+                files in your git history. Not read yet: the Cursor command-line agent&rsquo;s store and Codex&rsquo;s thread
+                database. The free scan lists each leaked key and the kinds of files it is in; a licence shows the exact file
+                and line.
+              </p>
+            </div>
+          </div>
+        </section>
 
         {/* ── Finds leaked keys ── */}
         <section id="finds" className="section">
@@ -304,7 +351,7 @@ export default async function Home() {
 `}<span className="comment">{"    …and 8 more"}</span>{`
   ]
 }`}</div>
-              <div className="feature-note">Added to <span className="mono" style={{ fontSize: 12 }}>~/.claude/settings.json</span>, so they apply in every project. A seatbelt: the rules block Claude Code&apos;s file tools and plain shell reads such as cat. They do not stop a script from opening the file.</div>
+              <div className="feature-note">Added to <span className="mono" style={{ fontSize: 12 }}>~/.claude/settings.json</span>, so they apply in every project. A seatbelt, not a lock: these are Read rules for Claude Code&apos;s file tools. They do not stop a script that opens the file or grep -r from the folder, and a reviewer reported that cat .env in Claude Code&apos;s Bash tool still got through. See the limits below.</div>
             </div>
             <div className="card feature-card">
               <div className="feature-eyebrow">For AI agents</div>
@@ -329,10 +376,10 @@ export default async function Home() {
             <Caution size="lg" />
             <div className="quote">“A clean scan is good news, not proof.”</div>
             <div className="quote-rule" />
-            <div className="quote-source">From the AgentSafe README, under <b>What it does not protect against</b></div>
+            <div className="quote-source">From the AgentSafe README, under <b>What AgentSafe does not protect against</b></div>
           </div>
           <div className="limits">
-            <SectionHead title="What it does not protect against" sub="Read this before you trust it with anything." />
+            <SectionHead title="What AgentSafe does not protect against" sub="Read this before you trust it with anything." />
             <div className="limit-grid">
               {limits.map(([title, text]) => (
                 <div className="limit" key={title}>
@@ -344,27 +391,70 @@ export default async function Home() {
           </div>
         </section>
 
+        {/* ── Teams ── */}
+        <section id="teams" className="section">
+          <SectionHead
+            eyebrow="For teams"
+            title="Client keys on five Macs. One report from each."
+            sub={`For freelancers and small teams who hold other people's API keys. A Team licence covers up to ${TEAM.seats} people and commercial use. Each person exports a scan report of their own Mac, to send to whoever looks after the keys.`}
+            pills={["Markdown and PDF", "Counts and locations, never a key"]}
+          />
+          <div className="frame graphite-frame">
+            <div className="report-doc" role="img" aria-label="A scan report: totals at the top, then each leaked key by service with the files it was found in. No key values.">
+              <TitleBar title="AgentSafe report 2026-11-28.md" />
+              <pre className="report-body">{`# AgentSafe scan report
+
+Scanned 28 Nov 2026, 14:02 · AgentSafe 0.5.0
+Key values are never in this report: each key is named by its service
+and, where known, the variable it was in.
+
+## Totals
+
+- Leaked keys: 4
+- Leaked copies: 17, in 9 files
+- In git history: 2 copies (1 pushed, 1 not pushed)
+- Other keys only in .env and credential files: 6
+
+## 1. Stripe (STRIPE_SECRET_KEY) · Critical · pushed
+
+- Claude Code transcripts: ~/.claude/projects/shop-api/session.jsonl, line 812
+- Git history: ~/code/shop-api, .env (1 version, pushed to github.com/acme/shop-api)
+
+## 2. OpenAI · High
+
+- Shell history (zsh): ~/.zsh_history, line 2210`}</pre>
+            </div>
+          </div>
+          <div className="team-notes">
+            {!teamOpen && <div><b>Team opens with AgentSafe 0.5,</b> the version that writes the report. Personal is on sale now.</div>}
+            <div><b>Made on the Mac, sent by you.</b> AgentSafe has no network access, so a report goes nowhere until you send it.</div>
+            <div><b>Seats are on trust.</b> Licences are checked offline, so nothing counts who uses the key.</div>
+          </div>
+        </section>
+
         {/* ── Pricing ── */}
         <section id="pricing" className="section tall">
+          {/* The app's buy buttons up to 0.4.0 open safeagent.live/#price. */}
+          <span id="price" aria-hidden="true" />
           <SectionHead
             eyebrow="Pricing"
-            title="Pay once, keep your Mac safe forever."
-            sub="The signed app and the scan are free. A licence adds the clean-up and the watch. Or read the source and build it yourself."
+            title="Pay once. No account, no subscription."
+            sub={`The signed app and the scan are free. A licence adds the clean-up and the watch. Both licences come with a ${REFUND_DAYS}-day refund. Or read the source and build it yourself.`}
           />
           <div className="plans">
             <div className="window plan">
-              <TitleBar title="AgentSafe Licence" />
+              <TitleBar title="AgentSafe Personal" />
               <div className="plan-body">
                 <div className="plan-id">
                   <AppIcon size={52} />
-                  <div><b>AgentSafe for Mac</b><span>Lifetime licence · every Mac you own</span></div>
+                  <div><b>Personal licence</b><span>One person · every Mac you own</span></div>
                 </div>
                 <div className="price"><strong>{price}</strong><span>once</span></div>
                 <div className="ladder-note">
                   {!open
                     ? "Sales open soon."
                     : ladder.nextPriceCents
-                      ? `${ladder.leftAtThisPrice} left at this price, then ${formatUSD(ladder.nextPriceCents)}. The price rises $1 every ${LADDER.salesPerStep} sales and stops at ${formatUSD(LADDER.capCents)}.`
+                      ? `${ladder.leftAtThisPrice} left at this price, then ${formatUSD(ladder.nextPriceCents)}. The price rises ${formatUSD(LADDER.stepCents)} every ${LADDER.salesPerStep} sales and stops at ${formatUSD(LADDER.capCents)}.`
                       : "Final price."}
                 </div>
                 <ol className="ladder" aria-label="Price steps">
@@ -386,13 +476,41 @@ export default async function Home() {
                 </div>
                 <div className="plan-spacer" />
                 {open ? (
-                  <form action="/api/checkout" method="post">
-                    <button type="submit" className="btn btn-md btn-aqua btn-block">Buy a licence for {price}</button>
-                  </form>
+                  <CheckoutForm tier="personal" className="btn btn-md btn-aqua btn-block">Buy Personal for {price}</CheckoutForm>
                 ) : (
                   <span className="btn btn-md btn-aqua btn-block" aria-disabled="true">Sales open soon</span>
                 )}
-                <div className="fine">VAT included where it applies. No account, no subscription.</div>
+                <div className="fine">VAT included where it applies. {REFUND_DAYS}-day refund.</div>
+              </div>
+            </div>
+
+            <div className="window plan">
+              <TitleBar title="AgentSafe Team" />
+              <div className="plan-body">
+                <div className="plan-id">
+                  <AppIcon size={52} />
+                  <div><b>Team licence</b><span>Up to {TEAM.seats} people · commercial use</span></div>
+                </div>
+                <div className="price"><strong>{formatUSD(TEAM.priceCents)}</strong><span>once</span></div>
+                <div className="ladder-note">One price. Team sales do not move the Personal ladder.</div>
+                <div className="ticks">
+                  {[
+                    `Everything in Personal, for up to ${TEAM.seats} people`,
+                    "Commercial use",
+                    "A scan report for each Mac, in Markdown and PDF",
+                    "Counts and where each copy is, never a key",
+                    "One licence key for the team, checked offline",
+                  ].map((line) => (
+                    <div key={line}><span className="check-orb" aria-hidden="true">✓</span>{line}</div>
+                  ))}
+                </div>
+                <div className="plan-spacer" />
+                {teamOpen ? (
+                  <CheckoutForm tier="team" className="btn btn-md btn-aqua btn-block">Buy Team for {formatUSD(TEAM.priceCents)}</CheckoutForm>
+                ) : (
+                  <span className="btn btn-md btn-aqua btn-block" aria-disabled="true">Team opens soon</span>
+                )}
+                <div className="fine">VAT included where it applies. {REFUND_DAYS}-day refund. Seats are on trust.</div>
               </div>
             </div>
 
@@ -413,7 +531,7 @@ export default async function Home() {
                 </p>
                 <p className="free-text">
                   Building needs macOS 14 and Xcode. Without a signing certificate the script signs ad hoc, which runs on
-                  your own Mac. The source is under the Functional Source License.
+                  your own Mac. The source is source-available under the Functional Source License, not open source in the OSI sense.
                 </p>
                 <div className="flags">
                   <code>--selftest</code><span>Prints whether the sandbox and the network block are in effect.</span>
@@ -443,7 +561,7 @@ export default async function Home() {
           <h2 className="h2">Put your keys back in the safe.</h2>
           <p className="sub">Everything happens on your Mac. Nothing it reads can leave it.</p>
           <div className="final-ctas">
-            <DownloadButton url={downloadUrl} />
+            <DownloadButton url={downloadUrl} place="final" />
             <a className="btn btn-lg btn-grey" href="#limits">Read the limits</a>
           </div>
           <div className="final-note">macOS 14 Sonoma or later</div>

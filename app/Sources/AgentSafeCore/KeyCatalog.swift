@@ -163,6 +163,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var placement: Placement = .menuBar
     /// Open the panel when the pointer rests on it, instead of on a click.
     public var openOnHover = false
+    /// The copy count the upgrade line showed when the user chose "Not now".
+    public var upgradeDismissedAt: Int?
 
     public init(installSalt: Data) { self.installSalt = installSalt }
 
@@ -179,5 +181,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
         // An unknown value (from a newer version) falls back to the default instead of failing.
         placement = (try? c.decodeIfPresent(Placement.self, forKey: .placement)) ?? .menuBar
         openOnHover = try c.decodeIfPresent(Bool.self, forKey: .openOnHover) ?? false
+        upgradeDismissedAt = try? c.decodeIfPresent(Int.self, forKey: .upgradeDismissedAt)
     }
 }

@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --test lib/pricing.test.mjs lib/license.test.mjs lib/stripe.test.mjs"
+    "test": "node --test lib/*.test.mjs"
   },
   "engines": {
     "node": ">=22"

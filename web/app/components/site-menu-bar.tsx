@@ -1,5 +1,6 @@
 import { Clock } from "./clock";
 import { Magnifier, Shield, shieldColours } from "./chrome";
+import { DownloadLink } from "./tracking";
 
 /**
  * The site's navigation, styled as a Leopard menu bar. A safe dial takes the place of the
@@ -19,11 +20,15 @@ export function SiteMenuBar({ base = "", downloadUrl }: { base?: string; downloa
           <a className="menu-item" href={at("safe")}>The Safe</a>
           <a className="menu-item" href={at("cli")}>Command Line</a>
           <a className="menu-item" href={at("limits")}>Limits</a>
+          <a className="menu-item" href={at("teams")}>Teams</a>
           <a className="menu-item" href={at("pricing")}>Pricing</a>
           <a className="menu-item" href={at("faq")}>Help</a>
         </nav>
         <div className="menu-right">
-          <a className="menu-item bold" href={downloadUrl ?? at("pricing")}>Download for Mac</a>
+          {/* Download clicks are recorded on the home page only (base ""); other pages send no events. */}
+          {downloadUrl && base === ""
+            ? <DownloadLink className="menu-item bold" href={downloadUrl} place="menu">Download for Mac</DownloadLink>
+            : <a className="menu-item bold" href={downloadUrl ?? at("pricing")}>Download for Mac</a>}
           <a className="menu-item menu-shield" href={at("watch")} aria-label="How the menu bar shield works">
             <Shield colour={shieldColours.clear} width={15} height={17} />
           </a>

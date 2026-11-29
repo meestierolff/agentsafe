@@ -12,6 +12,11 @@ test("signing reproduces the shared test vector exactly", () => {
   assert.equal(signLicense(vector.payload, seed), vector.license);
 });
 
+test("signing reproduces the shared Team test vector exactly", () => {
+  assert.equal(signLicense(vector.teamPayload, seed), vector.teamLicense);
+  assert.deepEqual(verifyLicense(vector.teamLicense, vector.publicKeyBase64), vector.teamPayload);
+});
+
 test("the public key derived from the seed is the one in the vector", () => {
   assert.equal(publicKeyFromSeed(seed), vector.publicKeyBase64);
 });

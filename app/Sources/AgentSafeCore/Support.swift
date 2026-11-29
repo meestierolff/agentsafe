@@ -73,10 +73,19 @@ public struct License: Codable, Equatable, Sendable {
     /// Issued-at, seconds since 1970.
     public let iat: Int
     public let sku: String
+    /// People a Team licence covers. Absent on Personal licences.
+    public let seats: Int?
 
-    public init(id: String, email: String?, iat: Int, sku: String) {
-        self.id = id; self.email = email; self.iat = iat; self.sku = sku
+    public static let personalSKU = "agentsafe-mac"
+    public static let teamSKU = "agentsafe-mac-team"
+
+    public init(id: String, email: String?, iat: Int, sku: String, seats: Int? = nil) {
+        self.id = id; self.email = email; self.iat = iat; self.sku = sku; self.seats = seats
     }
+
+    /// A Team licence adds the scan report. Every licence, Team or Personal, unlocks the
+    /// rest. Builds up to 0.4 never read `sku`, so a Team key works there as a Personal one.
+    public var isTeam: Bool { sku == Self.teamSKU }
 }
 
 /// Checks a licence without talking to a server.
@@ -129,7 +138,9 @@ public struct HardeningPlan: Equatable, Sendable {
 /// Adds deny rules to `~/.claude/settings.json`.
 ///
 /// What this covers, per the Claude Code permission docs: Claude's own file tools, and
-/// shell commands it can recognise as file reads (`cat`, `head`, `tail`, `sed`). What it
+/// shell commands it can recognise as file reads (`cat`, `head`, `tail`, `sed`). A reviewer
+/// reported (Nov 2026) that `cat .env` through the Bash tool still read the file, so the UI
+/// does not promise the shell part. What it
 /// does not cover: a script that opens the file itself, or `grep -r` run from the folder.
 /// It is a seatbelt, not a lock, and the UI says so.
 public enum ClaudeHardening {

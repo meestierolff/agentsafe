@@ -28,6 +28,8 @@ out/
 # Local tooling output
 .playwright-mcp/
 my-license.txt
+# Free licence codes for reviewers (web/scripts/promo-codes.mjs writes these)
+promo-codes*.txt
 
 # Local Claude Code settings
 .claude/

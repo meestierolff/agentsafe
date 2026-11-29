@@ -79,6 +79,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var isRemoving = false
     /// Set when a free user reaches for a licensed action, to explain what a licence adds.
     @Published var licencePrompt = false
+    /// The one upgrade line after a scan the user started: "N leaked copies in M files".
+    @Published private(set) var upgradeOffer: UpgradeOffer?
     /// A command asking for keys through `agentsafe run`. Shown as its own prompt.
     @Published private(set) var pendingRun: PendingRun?
     /// Repositories the last full scan could not read, by folder. Keys in them may be missing.
@@ -164,11 +166,12 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.remindIfDue() }
         }
         // Catch up on anything agents wrote while the app was closed.
-        if hasFolderAccess, settings.hasCompletedSetup { scanNow() }
+        if hasFolderAccess, settings.hasCompletedSetup { scanNow(userStarted: false) }
     }
 
     var sources: [ScanSource] { SourceCatalog.standard(home: Paths.realHome) }
     var isLicensed: Bool { license != nil }
+    var isTeamLicensed: Bool { license?.isTeam == true }
     var canAddKey: Bool { isLicensed || items.count < Self.freeKeyLimit }
     var isScanning: Bool { activity != .idle }
 
@@ -450,7 +453,9 @@ final class AppModel: ObservableObject {
         restartRunBroker()
     }
 
-    func scanNow(fromScratch: Bool = false) {
+    /// - Parameter userStarted: false only for the catch-up scan at launch, which never
+    ///   shows the upgrade line.
+    func scanNow(fromScratch: Bool = false, userStarted: Bool = true) {
         guard hasFolderAccess, !isScanning, !isDemo else { return }
         activity = .running(label: "Starting", files: 0)
         scanCancelled.set(false)
@@ -479,6 +484,7 @@ final class AppModel: ObservableObject {
                 let fresh = report.newFindings.filter { $0.status == .open && $0.kind.isLeak }
                 if !fresh.isEmpty { self.announce(fresh, live: false) }
                 self.announcePushed(report.newFindings)
+                if !report.cancelled { self.offerUpgradeIfDue(userStarted: userStarted) }
             }
         }
     }
@@ -497,12 +503,48 @@ final class AppModel: ObservableObject {
         Notifier.send(title: "Keys found in pushed git commits", body: body)
     }
 
-    /// Puts the breakdown on the clipboard as one line of counts, for a post or a reply.
-    func copyBreakdownSummary() {
+    // MARK: - Sharing and the upgrade line
+
+    /// Counts for "Copy scan summary": numbers only (see `ScanSummaryCounts`).
+    var scanSummary: ScanSummaryCounts { ScanSummaryCounts.compute(listed: listed.findings) }
+
+    /// Puts the scan summary on the clipboard as text and as an image. Both are drawn from
+    /// the counts alone, so neither can carry a key, a path or a name.
+    func copyScanSummary() {
+        let counts = scanSummary
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(breakdown.summary, forType: .string)
+        var items: [NSPasteboardWriting] = [counts.text as NSString]
+        if let image = ScanSummaryCard.image(counts) { items.insert(image, at: 0) }
+        NSPasteboard.general.writeObjects(items)
         lastClipboardChange = NSPasteboard.general.changeCount
-        toast = "Summary copied."
+        toast = "Scan summary copied: counts only."
+    }
+
+    private func offerUpgradeIfDue(userStarted: Bool) {
+        let offer = UpgradeOffer.compute(listed: listed.findings)
+        if UpgradeOffer.shouldShow(offer, userStarted: userStarted, licensed: isLicensed, dismissedAt: settings.upgradeDismissedAt) {
+            upgradeOffer = offer
+        }
+    }
+
+    /// For `--snapshot`: the upgrade line as a free user sees it after pressing Scan.
+    func showDemoUpgradeOffer() {
+        guard isDemo else { return }
+        upgradeOffer = UpgradeOffer.compute(listed: listed.findings)
+    }
+
+    /// "Not now": remembered, so the same result does not ask again.
+    func dismissUpgradeOffer() {
+        if let offer = upgradeOffer { settings.upgradeDismissedAt = offer.copies; saveSettings() }
+        upgradeOffer = nil
+    }
+
+    /// The Team report for this Mac, as Markdown. Team licences only.
+    func teamReportMarkdown() -> String? {
+        guard isTeamLicensed || isDemo else { return nil }
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
+        let context = TeamScanReport.Context(generated: Date(), appVersion: version) { Paths.display($0) }
+        return TeamScanReport.markdown(entries: checklist, listed: listed.findings, context: context)
     }
 
     func cancelScan() { scanCancelled.set(true) }
@@ -794,6 +836,7 @@ final class AppModel: ObservableObject {
     func activate(licenseKey: String) throws {
         let verified = try LicenseVerifier.verify(licenseKey, publicKey: Self.licensePublicKey)
         license = verified
+        upgradeOffer = nil
         settings.licenseKey = licenseKey.components(separatedBy: .whitespacesAndNewlines).joined()
         saveSettings()
         restartWatching()
