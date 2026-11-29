@@ -53,15 +53,14 @@ export function buildFunnel({ sessions, events }) {
   return [...list, total];
 }
 
-// Vercel's event rows name their count field in a way that is not documented here; the
-// visits endpoint answers with both `visitors` and `pageviews`. Events are what is wanted,
-// so these names are tried in this order, and unique visitors only as a last resort.
+// Vercel's event rows carry `count` (events) and `visitors` (unique visitors); seen on
+// production on 29 Nov 2026. Events are what is wanted. The other names are kept in case
+// the answer changes shape, and unique visitors are used only as a last resort.
 const COUNT_FIELDS = ["events", "count", "total", "pageviews", "visitors"];
 
 /**
  * Reads Vercel's answer to `events/aggregate?by=eventName&by=eventData/utm_source`.
- * Rows look like `{ eventName, "eventData/utm_source": "hn", <count field> }`.
- * Not yet checked against a real non-empty answer: the first live run should confirm it.
+ * Rows look like `{ eventName, "eventData/utm_source": "hn", visitors: 1, count: 1 }`.
  */
 export function eventsFromVercel(response) {
   return (response?.data ?? []).map((item) => {

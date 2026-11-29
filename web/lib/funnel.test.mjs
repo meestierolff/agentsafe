@@ -58,6 +58,12 @@ test("event counts are preferred over unique visitors when both are given", () =
   assert.equal(row.count, 9);
 });
 
+test("the row shape production returns counts events, not visitors", () => {
+  // Copied from a real answer on 29 Nov 2026, with the counts changed so the two differ.
+  const response = { version: 1, data: [{ eventName: "checkout_started", "eventData/utm_source": "selftest", visitors: 1, count: 3 }] };
+  assert.deepEqual(eventsFromVercel(response), [{ eventName: "checkout_started", source: "selftest", count: 3 }]);
+});
+
 test("Vercel's event rows are read whatever the count field is called", () => {
   const events = eventsFromVercel({ data: [{ eventName: "page_viewed", "eventData/utm_source": "hn", events: 5 }, { eventName: "download_clicked", "eventData/utm_source": "", count: 2 }] });
   assert.deepEqual(events, [
